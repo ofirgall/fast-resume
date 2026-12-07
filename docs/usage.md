@@ -165,6 +165,9 @@ Options:
       --stats             Show index and session statistics
                           (honors -a and -d filters)
       --agent-context     Print concise instructions for coding agents
+      --emit-resume <FILE>
+                          Write the chosen session's resume command and
+                          directory to FILE as JSON instead of running it
       --yolo              Force auto-approve flags where supported
       --theme <THEME>      Select auto, dark, or light TUI colors
                           [env: FAST_RESUME_THEME=] [default: auto]
@@ -174,6 +177,12 @@ Options:
                           auto, kitty, sixel, or iterm2
   -h, --help              Print help
   -V, --version           Print version
+```
+
+A launcher can run the TUI and open the chosen session elsewhere, such as a new terminal tab. With `--emit-resume`, `Enter` writes `{"command": [...], "directory": "..."}` to the file and exits. Quitting writes nothing, so an empty file means no session was chosen:
+
+```bash
+f=$(mktemp) && fr --emit-resume "$f" && [ -s "$f" ] && jq . "$f"
 ```
 
 ## Keybindings

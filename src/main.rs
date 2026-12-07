@@ -79,6 +79,12 @@ struct Args {
     #[arg(long)]
     agent_context: bool,
 
+    /// Write the chosen session's resume command and directory to FILE as JSON
+    /// (`{"command": [...], "directory": "..."}`) instead of running it, for a
+    /// launcher that opens the session somewhere else. Quitting writes nothing.
+    #[arg(long, value_name = "FILE")]
+    emit_resume: Option<std::path::PathBuf>,
+
     /// Resume sessions with auto-approve/skip-permissions flags where supported.
     #[arg(long)]
     yolo: bool,
@@ -200,8 +206,17 @@ fn main() -> Result<()> {
         args.theme.into(),
     )? {
         TuiExit::Quit => Ok(()),
-        TuiExit::Resume { command, directory } => exec_resume(command, directory),
+        TuiExit::Resume { command, directory } => match args.emit_resume {
+            Some(path) => emit_resume(&path, &command, &directory),
+            None => exec_resume(command, directory),
+        },
     }
+}
+
+fn emit_resume(path: &std::path::Path, command: &[String], directory: &str) -> Result<()> {
+    let json = serde_json::json!({ "command": command, "directory": directory });
+    std::fs::write(path, format!("{json}\n"))
+        .with_context(|| format!("failed to write {}", path.display()))
 }
 
 impl From<ThemeArg> for ThemeMode {
@@ -327,6 +342,20 @@ mod tests {
             self.commands.push(command.to_vec());
             io::Error::new(io::ErrorKind::NotFound, "missing command")
         }
+    }
+
+    #[test]
+    fn emit_resume_writes_command_and_directory_as_json() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("resume.json");
+        let command = vec!["claude".to_string(), "--resume".into(), "abc".into()];
+        emit_resume(&path, &command, "/work/app").unwrap();
+        let written: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({"command": ["claude", "--resume", "abc"], "directory": "/work/app"})
+        );
     }
 
     #[test]
