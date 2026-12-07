@@ -53,6 +53,7 @@ pub fn run_tui(
     agent_filter: Option<String>,
     directory_filter: Option<String>,
     yolo: bool,
+    ask_yolo: bool,
     image_protocol: Option<ImageProtocol>,
     theme_mode: ThemeMode,
 ) -> Result<TuiExit> {
@@ -99,6 +100,7 @@ pub fn run_tui(
         images,
         theme,
     );
+    state.ask_yolo = ask_yolo;
     let result = run_loop(&mut terminal, &mut state, scan_rx);
     restore_terminal(&mut terminal)?;
     result
@@ -1571,6 +1573,26 @@ mod tests {
             super::TuiExit::Resume { command, directory } => {
                 assert_eq!(command, vec!["crush", "--yolo", "--session", "crush-1"]);
                 assert_eq!(directory, "/tmp/fast-resume");
+            }
+            super::TuiExit::Quit => panic!("expected resume exit"),
+        }
+    }
+
+    #[test]
+    fn no_yolo_resumes_claude_without_the_modal() {
+        let claude = session_for_agent("claude-1", "claude", "/tmp/fast-resume");
+        let mut state = test_state(vec![claude]);
+        state.ask_yolo = false;
+
+        let exit = handle_key(&mut state, key(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap()
+            .unwrap();
+
+        assert!(state.modal.is_none());
+        match exit {
+            super::TuiExit::Resume { command, .. } => {
+                assert!(!command.contains(&"--dangerously-skip-permissions".to_string()));
+                assert_eq!(command.last().map(String::as_str), Some("claude-1"));
             }
             super::TuiExit::Quit => panic!("expected resume exit"),
         }

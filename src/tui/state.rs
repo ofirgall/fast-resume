@@ -108,6 +108,8 @@ pub(super) struct AppState {
     pub(super) agent_filter: Option<String>,
     pub(super) directory_filter: Option<String>,
     pub(super) yolo: bool,
+    /// Ask yolo or not before resuming; off (`--no-yolo`) resumes without auto-approve.
+    pub(super) ask_yolo: bool,
     pub(super) scanning: bool,
     pub(super) status: String,
     status_expires_at: Option<Instant>,
@@ -182,6 +184,7 @@ impl AppState {
             agent_filter,
             directory_filter,
             yolo,
+            ask_yolo: true,
             scanning: true,
             status: String::new(),
             status_expires_at: None,

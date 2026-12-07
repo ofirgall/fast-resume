@@ -86,8 +86,13 @@ struct Args {
     emit_resume: Option<std::path::PathBuf>,
 
     /// Resume sessions with auto-approve/skip-permissions flags where supported.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "no_yolo")]
     yolo: bool,
+
+    /// Resume without auto-approve flags and never ask (no yolo dialog), unless the
+    /// session itself recorded auto-approve.
+    #[arg(long)]
+    no_yolo: bool,
 
     /// Retained as a hidden no-op for compatibility with the Python CLI.
     #[arg(long = "no-version-check", hide = true)]
@@ -202,6 +207,7 @@ fn main() -> Result<()> {
         args.agent,
         args.directory,
         args.yolo,
+        !args.no_yolo,
         image_protocol,
         args.theme.into(),
     )? {

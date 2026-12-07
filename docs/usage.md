@@ -169,6 +169,8 @@ Options:
                           Write the chosen session's resume command and
                           directory to FILE as JSON instead of running it
       --yolo              Force auto-approve flags where supported
+      --no-yolo           Resume without auto-approve flags and skip the
+                          yolo dialog
       --theme <THEME>      Select auto, dark, or light TUI colors
                           [env: FAST_RESUME_THEME=] [default: auto]
       --images            Enable agent artwork when supported

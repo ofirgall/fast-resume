@@ -102,7 +102,7 @@ pub(super) fn begin_action(state: &mut AppState, action: PendingAction) -> Resul
     };
     let supports_yolo = adapter.supports_yolo();
     let asks_confirmation = adapter.asks_yolo_confirmation();
-    if state.yolo || session.yolo || !supports_yolo || !asks_confirmation {
+    if state.yolo || session.yolo || !supports_yolo || !asks_confirmation || !state.ask_yolo {
         return finish_action(state, action, state.yolo || session.yolo, session);
     }
 
