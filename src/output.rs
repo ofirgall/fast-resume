@@ -15,6 +15,8 @@ struct SessionOutput<'a> {
     agent: &'a str,
     title: &'a str,
     directory: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    account: &'a str,
     timestamp: &'a chrono::DateTime<chrono::Local>,
     message_count: usize,
     resume_command: Vec<String>,
@@ -30,6 +32,7 @@ impl<'a> SessionOutput<'a> {
             agent: &session.agent,
             title: &session.title,
             directory: &session.directory,
+            account: &session.account,
             timestamp: &session.timestamp,
             message_count: session.message_count,
             resume_command,

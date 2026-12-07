@@ -527,6 +527,33 @@ impl AppState {
         self.set_agent_filter(next_agent.as_deref());
     }
 
+    /// Steps the `account:` keyword through every Claude account, then back
+    /// to all accounts. Does nothing when there is only one account.
+    pub(super) fn cycle_account(&mut self) {
+        let labels: Vec<&str> = crate::claude_accounts::accounts()
+            .into_iter()
+            .map(|root| root.label.as_str())
+            .collect();
+        if labels.is_empty() {
+            return;
+        }
+        let current = parse_query(&self.query)
+            .account
+            .filter(|filter| filter.exclude.is_empty() && filter.include.len() == 1)
+            .and_then(|filter| {
+                labels
+                    .iter()
+                    .position(|label| label.eq_ignore_ascii_case(&filter.include[0]))
+            });
+        let next = match current {
+            None => Some(labels[0]),
+            Some(index) => labels.get(index + 1).copied(),
+        };
+        self.query = update_keyword_in_query(&self.query, "account:", next);
+        self.cursor = self.query.chars().count();
+        self.request_search();
+    }
+
     /// Filters by `agent`, or shows all agents for `None`, by rewriting the
     /// `agent:` keyword in the query.
     pub(super) fn set_agent_filter(&mut self, agent: Option<&str>) {
@@ -671,22 +698,19 @@ fn query_has_directory_filter(query: &str) -> bool {
 }
 
 fn update_agent_in_query(query: &str, agent: Option<&str>) -> String {
+    update_keyword_in_query(query, "agent:", agent)
+}
+
+fn update_keyword_in_query(query: &str, keyword: &str, value: Option<&str>) -> String {
     let mut parts: Vec<_> = query
         .split_whitespace()
         .map(ToString::to_string)
-        .filter(|part| !is_agent_keyword(part))
+        .filter(|part| !part.strip_prefix('-').unwrap_or(part).starts_with(keyword))
         .collect();
-    if let Some(agent) = agent {
-        parts.push(format!("agent:{agent}"));
+    if let Some(value) = value {
+        parts.push(format!("{keyword}{value}"));
     }
     parts.join(" ")
-}
-
-fn is_agent_keyword(token: &str) -> bool {
-    token
-        .strip_prefix('-')
-        .unwrap_or(token)
-        .starts_with("agent:")
 }
 
 fn search_suggestion(query: &str, cursor: usize) -> Option<String> {
@@ -708,6 +732,13 @@ fn search_suggestion(query: &str, cursor: usize) -> Option<String> {
         .unwrap_or(("", token));
     if let Some(value) = token.strip_prefix("agent:") {
         return complete_keyword(query, token_start, negated, "agent:", value, &AGENT_ORDER);
+    }
+    if let Some(value) = token.strip_prefix("account:") {
+        let labels: Vec<&str> = crate::claude_accounts::accounts()
+            .into_iter()
+            .map(|root| root.label.as_str())
+            .collect();
+        return complete_keyword(query, token_start, negated, "account:", value, &labels);
     }
     if let Some(value) = token.strip_prefix("date:") {
         return complete_keyword(

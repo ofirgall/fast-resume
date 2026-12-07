@@ -50,6 +50,18 @@ Session discovery follows the environment inherited by `fr`:
 
 Empty overrides use the default. `XDG_DATA_HOME` must be absolute; relative values are ignored. These variables select one store per agent, not multiple named profiles. Resuming directly from the TUI inherits the same environment. A copied resume command needs that environment in the destination shell too.
 
+### Claude Code accounts
+
+[claude-swap](https://github.com/realiti4/claude-swap) (`cswap run`) keeps one Claude store per account at `<backup root>/sessions/<number>-<email>`, where the backup root is `~/.claude-swap-backup` on macOS and `$XDG_DATA_HOME/claude-swap` (default `~/.local/share/claude-swap`) on Linux. When those profiles exist, fast-resume scans `~/.claude` and every profile, whatever `CLAUDE_CONFIG_DIR` says, and records each session's account: `default` for `~/.claude`, the account email (from cswap's `sequence.json`) for a profile. A `CLAUDE_CONFIG_DIR` that is neither is scanned too, as a store without an account. Sessions resume on their own account:
+
+| Store | Resume command |
+| --- | --- |
+| cswap profile | `cswap run <email> -- --resume <id>` |
+| `~/.claude` while `CLAUDE_CONFIG_DIR` points elsewhere | `env -u CLAUDE_CONFIG_DIR claude --resume <id>` |
+| `~/.claude` otherwise, or no cswap profiles | `claude --resume <id>` |
+
+A store that cannot be read fails the Claude scan, so its indexed sessions are kept. JSON output carries the account as `account` when a session has one.
+
 Pi discovery respects `PI_CODING_AGENT_SESSION_DIR`, `PI_CODING_AGENT_DIR`, and the global `settings.json` `sessionDir`. Project-local `sessionDir` overrides outside that configured store cannot be discovered automatically.
 
 Hermes reads `state.db` from `HERMES_HOME`. To read a non-default Hermes profile, set `HERMES_HOME` to `~/.hermes/profiles/<name>`.
@@ -67,6 +79,7 @@ pub struct Session {
     pub message_count: usize,
     pub mtime: f64,
     pub yolo: bool,
+    pub account: String,
 }
 ```
 

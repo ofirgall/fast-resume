@@ -48,6 +48,7 @@ pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Result<Option<T
             }
         }
         (KeyCode::Char('p'), KeyModifiers::CONTROL) => state.show_preview = !state.show_preview,
+        (KeyCode::Char('o'), KeyModifiers::CONTROL) => state.cycle_account(),
         (KeyCode::Esc, _) => return Ok(Some(TuiExit::Quit)),
         (KeyCode::Enter, _) => {
             if let Some(exit) = begin_action(state, PendingAction::Resume)? {

@@ -6,7 +6,7 @@ use tantivy::query::{
     AllQuery, BooleanQuery, BoostQuery, FuzzyTermQuery, Occur, Query, QueryParser, RangeQuery,
     RegexQuery, TermQuery, TermSetQuery,
 };
-use tantivy::schema::IndexRecordOption;
+use tantivy::schema::{Field, IndexRecordOption};
 use tantivy::{Index, Term};
 
 use crate::query::{DateFilter, DateOp, Filter};
@@ -20,6 +20,7 @@ pub(super) fn build(
     search_text: &str,
     agent_filter: Option<Filter>,
     directory_filter: Option<Filter>,
+    account_filter: Option<Filter>,
     date_filter: Option<DateFilter>,
 ) -> Result<Box<dyn Query>> {
     let mut parts: Vec<(Occur, Box<dyn Query>)> = Vec::new();
@@ -31,7 +32,10 @@ pub(super) fn build(
     if let Some(query) = agent_query(fields, agent_filter) {
         parts.push((Occur::Must, query));
     }
-    if let Some(query) = directory_query(fields, directory_filter)? {
+    if let Some(query) = substring_query(fields.directory, directory_filter)? {
+        parts.push((Occur::Must, query));
+    }
+    if let Some(query) = substring_query(fields.account, account_filter)? {
         parts.push((Occur::Must, query));
     }
     if let Some(date) = date_filter {
@@ -127,7 +131,8 @@ fn agent_query(fields: IndexFields, filter: Option<Filter>) -> Option<Box<dyn Qu
     Some(Box::new(BooleanQuery::new(parts)))
 }
 
-fn directory_query(fields: IndexFields, filter: Option<Filter>) -> Result<Option<Box<dyn Query>>> {
+/// Case-insensitive substring match on a raw text field, with `!` exclusions.
+fn substring_query(field: Field, filter: Option<Filter>) -> Result<Option<Box<dyn Query>>> {
     let Some(filter) = filter else {
         return Ok(None);
     };
@@ -137,12 +142,11 @@ fn directory_query(fields: IndexFields, filter: Option<Filter>) -> Result<Option
         let include_parts: Result<Vec<_>> = filter
             .include
             .iter()
-            .map(|dir| {
-                let pattern = format!("(?i).*{}.*", regex::escape(dir));
+            .map(|value| {
+                let pattern = format!("(?i).*{}.*", regex::escape(value));
                 Ok((
                     Occur::Should,
-                    Box::new(RegexQuery::from_pattern(&pattern, fields.directory)?)
-                        as Box<dyn Query>,
+                    Box::new(RegexQuery::from_pattern(&pattern, field)?) as Box<dyn Query>,
                 ))
             })
             .collect();
@@ -151,7 +155,7 @@ fn directory_query(fields: IndexFields, filter: Option<Filter>) -> Result<Option
 
     for excluded in filter.exclude {
         let pattern = format!("(?i).*{}.*", regex::escape(&excluded));
-        let query = RegexQuery::from_pattern(&pattern, fields.directory)?;
+        let query = RegexQuery::from_pattern(&pattern, field)?;
         parts.push((Occur::MustNot, Box::new(query)));
     }
     if parts.is_empty() {

@@ -486,6 +486,7 @@ impl SessionIndex {
             &search_text,
             effective_agent,
             effective_dir,
+            parsed.account.map(resolve_account_labels),
             parsed.date,
         )?;
         Ok((query, has_text))
@@ -600,6 +601,22 @@ impl IndexUpdater<'_> {
         self.dirty = false;
         self.last_commit = Instant::now();
         Ok(())
+    }
+}
+
+/// `account:` takes an email (or part of one), `default`, or the short label
+/// shown in the TUI (a cswap alias); labels resolve to their account.
+fn resolve_account_labels(filter: Filter) -> Filter {
+    let resolve = |value: String| {
+        crate::claude_accounts::accounts()
+            .into_iter()
+            .find(|root| root.label.eq_ignore_ascii_case(&value))
+            .map(|root| root.account.clone())
+            .unwrap_or(value)
+    };
+    Filter {
+        include: filter.include.into_iter().map(resolve).collect(),
+        exclude: filter.exclude.into_iter().map(resolve).collect(),
     }
 }
 

@@ -16,6 +16,8 @@ pub struct Session {
     pub message_count: usize,
     pub mtime: f64,
     pub yolo: bool,
+    /// Account whose store holds the session; empty when the agent has one store.
+    pub account: String,
 }
 
 impl Session {
@@ -38,6 +40,7 @@ impl Session {
             message_count,
             mtime: 0.0,
             yolo: false,
+            account: String::new(),
         }
     }
 

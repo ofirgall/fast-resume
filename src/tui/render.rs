@@ -610,6 +610,10 @@ fn result_columns(width: u16) -> ResultColumns {
     }
 }
 
+fn account_label(account: &str) -> Option<&'static str> {
+    crate::claude_accounts::label_for(account)
+}
+
 fn agent_badge(agent: &str) -> &str {
     AGENTS
         .get(agent)
@@ -726,13 +730,30 @@ fn draw_result_row(
         ),
         row_style.fg(agent_color).add_modifier(Modifier::BOLD),
     );
+    // Sessions of several accounts (cswap) lead the title with the account.
+    let mut title_x = columns.title_x;
+    let mut title_w = columns.title_w;
+    if let Some(label) = account_label(&session.account) {
+        let tag_w = (label.width() as u16).min(title_w / 3);
+        draw_cell(
+            frame,
+            rows_area,
+            title_x,
+            row_y - rows_area.y,
+            tag_w,
+            &truncate(label, tag_w as usize),
+            row_style.fg(state.theme.accent),
+        );
+        title_x += tag_w + 1;
+        title_w = title_w.saturating_sub(tag_w + 1);
+    }
     draw_cell(
         frame,
         rows_area,
-        columns.title_x,
+        title_x,
         row_y - rows_area.y,
-        columns.title_w,
-        &truncate(&session.title, columns.title_w as usize),
+        title_w,
+        &truncate(&session.title, title_w as usize),
         row_style,
     );
     if columns.dir_w > 0 {
@@ -808,6 +829,12 @@ fn draw_preview(frame: &mut Frame, area: Rect, state: &AppState) {
             Span::styled(&session.title, Style::new().bold()),
         ]),
         Line::from(vec![
+            Span::styled(
+                account_label(&session.account)
+                    .map(|label| format!("{label}  "))
+                    .unwrap_or_default(),
+                Style::new().fg(state.theme.accent),
+            ),
             Span::styled(
                 session.display_directory(),
                 Style::new().fg(state.theme.muted),
@@ -949,7 +976,7 @@ fn footer_line(status: &str, width: u16, theme: &Theme) -> Line<'static> {
 
 fn draw_help_modal(frame: &mut Frame, area: Rect, theme: &Theme, regions: &ClickRegions) {
     regions.add(area, ClickTarget::Dismiss);
-    let popup = centered_rect(68, 24, area);
+    let popup = centered_rect(68, 25, area);
     frame.render_widget(Clear, popup);
     let block = Block::default()
         .borders(Borders::ALL)
@@ -967,6 +994,7 @@ fn draw_help_modal(frame: &mut Frame, area: Rect, theme: &Theme, regions: &Click
         Line::raw("  Backspace / Delete, Ctrl+D  Delete a character"),
         Line::raw("  Ctrl+W / Ctrl+U             Delete word / to start"),
         Line::raw("  Tab / Shift+Tab             Complete / cycle agent"),
+        Line::raw("  Ctrl+O                      Cycle Claude account"),
         Line::raw(""),
         Line::styled("Results", Style::new().bold().fg(theme.accent)),
         Line::raw("  ↑ / ↓, Ctrl+K / Ctrl+J      Move selection"),

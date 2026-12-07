@@ -8,7 +8,7 @@ use serde_json::Value;
 use once_cell::sync::Lazy;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const INDEX_SCHEMA_VERSION: u32 = 29;
+pub const INDEX_SCHEMA_VERSION: u32 = 30;
 
 pub const AGENT_ORDER: [&str; 14] = [
     "antigravity",
@@ -190,12 +190,6 @@ fn cache_dir_from(xdg_cache_home: Option<PathBuf>, home: &Path) -> PathBuf {
 
 pub fn index_dir() -> PathBuf {
     cache_dir().join("tantivy_index")
-}
-
-pub fn claude_dir() -> PathBuf {
-    env_path("CLAUDE_CONFIG_DIR")
-        .unwrap_or_else(|| home_dir().join(".claude"))
-        .join("projects")
 }
 
 fn codex_home() -> PathBuf {

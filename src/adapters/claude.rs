@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::config;
+use crate::claude_accounts::{self, ClaudeLaunch, ClaudeRoot};
 use crate::model::{RawAdapterStats, Session, file_mtime_seconds, file_timestamp, truncate_title};
 
 use super::shared::{
@@ -14,15 +14,15 @@ use super::shared::{
 };
 use super::{Adapter, IncrementalScan, KnownSessions, SessionCallback};
 
+/// Scans every Claude store (see `claude_accounts`): the configured one, and
+/// with cswap the default store plus one per account profile.
 pub struct ClaudeAdapter {
-    sessions_dir: PathBuf,
+    roots: Vec<ClaudeRoot>,
 }
 
 impl Default for ClaudeAdapter {
     fn default() -> Self {
-        Self {
-            sessions_dir: config::claude_dir(),
-        }
+        Self::with_roots(claude_accounts::roots().to_vec())
     }
 }
 
@@ -43,7 +43,27 @@ impl ClaudeAdapter {
 
     #[allow(dead_code)]
     pub fn new(sessions_dir: PathBuf) -> Self {
-        Self { sessions_dir }
+        Self::with_roots(vec![ClaudeRoot {
+            projects_dir: sessions_dir,
+            account: String::new(),
+            label: String::new(),
+            launch: ClaudeLaunch::Plain,
+        }])
+    }
+
+    pub fn with_roots(roots: Vec<ClaudeRoot>) -> Self {
+        Self { roots }
+    }
+
+    /// The store a transcript lives in, by its `projects` directory.
+    fn root_for_path(&self, path: &Path) -> Option<&ClaudeRoot> {
+        self.roots
+            .iter()
+            .find(|root| path.starts_with(&root.projects_dir))
+    }
+
+    fn root_for_account(&self, account: &str) -> Option<&ClaudeRoot> {
+        self.roots.iter().find(|root| root.account == account)
     }
 
     fn parse_session(&self, path: &Path) -> Option<Session> {
@@ -168,6 +188,9 @@ impl ClaudeAdapter {
             turns,
         );
         session.mtime = file_mtime_seconds(path);
+        if let Some(root) = self.root_for_path(path) {
+            session.account = root.account.clone();
+        }
         Some(session)
     }
 
@@ -181,64 +204,82 @@ impl ClaudeAdapter {
         })
     }
 
+    /// Session files of every store. A store that cannot be read fails the
+    /// whole scan, so its indexed sessions are kept rather than deleted. The
+    /// same id in two stores (a copied transcript) resolves to the newer file.
     fn scan_session_files(&self) -> Option<HashMap<String, (PathBuf, f64)>> {
-        let mut current_files = HashMap::new();
-        if !self.sessions_dir.exists() {
-            return Some(current_files);
-        }
-        if !self.sessions_dir.is_dir() {
-            return None;
-        }
-        let Ok(projects) = fs::read_dir(&self.sessions_dir) else {
-            return None;
-        };
-
-        for project in projects {
-            let Ok(project) = project else {
-                return None;
-            };
-            let project_dir = project.path();
-            if !project_dir.is_dir() {
-                continue;
-            }
-            let project_index = claude_project_index(&project_dir);
-            let Ok(files) = fs::read_dir(&project_dir) else {
-                return None;
-            };
-            for file in files {
-                let Ok(file) = file else {
-                    return None;
-                };
-                let path = file.path();
-                if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
-                    continue;
+        let mut current_files: HashMap<String, (PathBuf, f64)> = HashMap::new();
+        for root in &self.roots {
+            for (id, (path, mtime)) in scan_store(&root.projects_dir)? {
+                match current_files.get(&id) {
+                    Some((_, known)) if *known >= mtime => {}
+                    _ => {
+                        current_files.insert(id, (path, mtime));
+                    }
                 }
-                if path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.starts_with("agent-"))
-                {
-                    continue;
-                }
-                let Some(session_id) = path
-                    .file_stem()
-                    .and_then(|stem| stem.to_str())
-                    .map(ToString::to_string)
-                else {
-                    continue;
-                };
-                let mut mtime = file_mtime_seconds(&path).max(file_mtime_seconds(
-                    &project_dir.join(&session_id).join("custom-title.json"),
-                ));
-                if let Some((_, index_mtime)) = project_index.get(&session_id) {
-                    mtime = mtime.max(*index_mtime);
-                }
-                current_files.insert(session_id, (path, mtime));
             }
         }
-
         Some(current_files)
     }
+}
+
+fn scan_store(sessions_dir: &Path) -> Option<HashMap<String, (PathBuf, f64)>> {
+    let mut current_files = HashMap::new();
+    if !sessions_dir.exists() {
+        return Some(current_files);
+    }
+    if !sessions_dir.is_dir() {
+        return None;
+    }
+    let Ok(projects) = fs::read_dir(sessions_dir) else {
+        return None;
+    };
+
+    for project in projects {
+        let Ok(project) = project else {
+            return None;
+        };
+        let project_dir = project.path();
+        if !project_dir.is_dir() {
+            continue;
+        }
+        let project_index = claude_project_index(&project_dir);
+        let Ok(files) = fs::read_dir(&project_dir) else {
+            return None;
+        };
+        for file in files {
+            let Ok(file) = file else {
+                return None;
+            };
+            let path = file.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                continue;
+            }
+            if path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("agent-"))
+            {
+                continue;
+            }
+            let Some(session_id) = path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .map(ToString::to_string)
+            else {
+                continue;
+            };
+            let mut mtime = file_mtime_seconds(&path).max(file_mtime_seconds(
+                &project_dir.join(&session_id).join("custom-title.json"),
+            ));
+            if let Some((_, index_mtime)) = project_index.get(&session_id) {
+                mtime = mtime.max(*index_mtime);
+            }
+            current_files.insert(session_id, (path, mtime));
+        }
+    }
+
+    Some(current_files)
 }
 
 impl Adapter for ClaudeAdapter {
@@ -277,17 +318,53 @@ impl Adapter for ClaudeAdapter {
     }
 
     fn resume_command(&self, session: &Session, yolo: bool) -> Vec<String> {
-        build_resume_command(
+        let claude = build_resume_command(
             "claude",
             &["--dangerously-skip-permissions"],
             yolo,
             &["--resume"],
             &session.id,
-        )
+        );
+        let launch = self
+            .root_for_account(&session.account)
+            .map(|root| root.launch.clone())
+            .unwrap_or_else(|| match session.account.as_str() {
+                "" | claude_accounts::DEFAULT_ACCOUNT => ClaudeLaunch::Plain,
+                // Indexed before its profile went away: cswap knows it by email.
+                email => ClaudeLaunch::Cswap(email.to_string()),
+            });
+        match launch {
+            ClaudeLaunch::Plain => claude,
+            ClaudeLaunch::UnsetConfigDir => ["env", "-u", "CLAUDE_CONFIG_DIR"]
+                .into_iter()
+                .map(String::from)
+                .chain(claude)
+                .collect(),
+            ClaudeLaunch::Cswap(email) => ["cswap".to_string(), "run".into(), email, "--".into()]
+                .into_iter()
+                .chain(claude.into_iter().skip(1))
+                .collect(),
+        }
     }
 
     fn raw_stats(&self) -> RawAdapterStats {
-        raw_stats_for_tree(self.name(), &self.sessions_dir, "jsonl")
+        let mut roots = self.roots.iter();
+        let Some(first) = roots.next() else {
+            return raw_stats_for_tree(self.name(), Path::new(""), "jsonl");
+        };
+        let mut stats = raw_stats_for_tree(self.name(), &first.projects_dir, "jsonl");
+        let mut extra = 0;
+        for root in roots {
+            let more = raw_stats_for_tree(self.name(), &root.projects_dir, "jsonl");
+            stats.available |= more.available;
+            stats.file_count += more.file_count;
+            stats.total_bytes += more.total_bytes;
+            extra += 1;
+        }
+        if extra > 0 {
+            stats.data_dir = format!("{} (+{extra} accounts)", stats.data_dir);
+        }
+        stats
     }
 }
 
@@ -543,6 +620,136 @@ mod tests {
         );
         assert_eq!(sessions[0].message_count, 2);
         assert!(!sessions[0].content.contains("Subagent report"));
+    }
+
+    fn write_transcript(projects: &Path, id: &str) {
+        let project = projects.join("project-a");
+        fs::create_dir_all(&project).unwrap();
+        fs::write(
+            project.join(format!("{id}.jsonl")),
+            [
+                json!({
+                    "type": "user",
+                    "cwd": "/work/app",
+                    "message": {"content": "Prompt with enough characters"}
+                })
+                .to_string(),
+                json!({"type": "assistant", "message": {"content": "Response"}}).to_string(),
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+    }
+
+    fn account_roots(base: &Path) -> Vec<ClaudeRoot> {
+        vec![
+            ClaudeRoot {
+                projects_dir: base.join("default/projects"),
+                account: "default".into(),
+                label: "default".into(),
+                launch: ClaudeLaunch::UnsetConfigDir,
+            },
+            ClaudeRoot {
+                projects_dir: base.join("work/projects"),
+                account: "work@corp.io".into(),
+                label: "work".into(),
+                launch: ClaudeLaunch::Cswap("work@corp.io".into()),
+            },
+        ]
+    }
+
+    #[test]
+    fn scans_every_account_store_and_tags_sessions() {
+        let temp = tempdir().unwrap();
+        let roots = account_roots(temp.path());
+        write_transcript(&roots[0].projects_dir, "home-session");
+        write_transcript(&roots[1].projects_dir, "work-session");
+        let adapter = ClaudeAdapter::with_roots(roots);
+
+        let mut sessions: Vec<_> = adapter
+            .find_sessions()
+            .into_iter()
+            .map(|session| (session.id, session.account))
+            .collect();
+        sessions.sort();
+        assert_eq!(
+            sessions,
+            vec![
+                ("home-session".to_string(), "default".to_string()),
+                ("work-session".to_string(), "work@corp.io".to_string()),
+            ]
+        );
+
+        let incremental = adapter.find_sessions_incremental(&Default::default());
+        assert_eq!(incremental.new_or_modified.len(), 2);
+        assert!(
+            incremental
+                .new_or_modified
+                .iter()
+                .all(|session| !session.account.is_empty())
+        );
+    }
+
+    #[test]
+    fn an_unreadable_account_store_deletes_nothing() {
+        let temp = tempdir().unwrap();
+        let roots = account_roots(temp.path());
+        write_transcript(&roots[0].projects_dir, "home-session");
+        // A file where the store's projects directory should be.
+        fs::create_dir_all(roots[1].projects_dir.parent().unwrap()).unwrap();
+        fs::write(&roots[1].projects_dir, "").unwrap();
+        let adapter = ClaudeAdapter::with_roots(roots);
+
+        let known: crate::adapters::KnownSessions =
+            [(("claude".to_string(), "work-session".to_string()), 1.0)].into();
+        let scan = adapter.find_sessions_incremental(&known);
+        assert!(scan.deleted_ids.is_empty());
+    }
+
+    #[test]
+    fn resumes_through_the_sessions_account() {
+        let temp = tempdir().unwrap();
+        let adapter = ClaudeAdapter::with_roots(account_roots(temp.path()));
+        let mut session = Session::new("abc", "claude", "t", "/w", chrono::Local::now(), "", 1);
+
+        session.account = "work@corp.io".into();
+        assert_eq!(
+            adapter.resume_command(&session, true),
+            [
+                "cswap",
+                "run",
+                "work@corp.io",
+                "--",
+                "--dangerously-skip-permissions",
+                "--resume",
+                "abc"
+            ]
+        );
+
+        session.account = "default".into();
+        assert_eq!(
+            adapter.resume_command(&session, false),
+            [
+                "env",
+                "-u",
+                "CLAUDE_CONFIG_DIR",
+                "claude",
+                "--resume",
+                "abc"
+            ]
+        );
+
+        session.account = "gone@old.dev".into();
+        assert_eq!(
+            adapter.resume_command(&session, false),
+            ["cswap", "run", "gone@old.dev", "--", "--resume", "abc"]
+        );
+
+        session.account = String::new();
+        assert_eq!(
+            adapter.resume_command(&session, false),
+            ["claude", "--resume", "abc"]
+        );
     }
 
     #[test]

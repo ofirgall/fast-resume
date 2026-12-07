@@ -40,6 +40,18 @@ dir:myproject
 dir:backend,!test
 ```
 
+### Claude accounts
+
+With [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) profiles, fast-resume reads every account's Claude sessions (see [How it works](how-it-works.md#claude-code-accounts)). Account filters match the account's email by case-insensitive substring, `default` for `~/.claude`, or the short label shown in the result list (a cswap alias, else the email's local part):
+
+```text
+account:work             # One account, by label or part of its email
+account:default          # Sessions in ~/.claude
+-account:default         # Every cswap account
+```
+
+In the TUI, `Ctrl+O` cycles the filter through each account and back to all accounts.
+
 ### Dates
 
 ```text
@@ -196,6 +208,7 @@ The list loads 100 results at a time. When the selection gets within 20 rows of 
 | Key | Action |
 | --- | --- |
 | `Ctrl+P` | Toggle the preview pane |
+| `Ctrl+O` | Cycle the Claude account filter (with cswap accounts) |
 | `Alt`+`+` / `Alt`+`-` | Scroll the preview pane |
 | `Ctrl+Y` | Copy the complete resume command |
 | `F1` | Show or close keyboard help |

@@ -198,6 +198,32 @@ mod tests {
     }
 
     #[test]
+    fn filters_by_account_keyword() {
+        let temp = tempdir().unwrap();
+        let index = SessionIndex::open(temp.path().join("index")).unwrap();
+        let mut home = session("a", "claude", "Auth bug", "/work/api", "token");
+        home.account = "default".into();
+        let mut work = session("b", "claude", "Auth bug", "/work/api", "token");
+        work.account = "Work@Corp.io".into();
+        index.rebuild(vec![home, work]).unwrap();
+        let engine = SearchEngine::from_index(index);
+
+        let ids = |query: &str| -> Vec<String> {
+            let mut ids: Vec<_> = engine
+                .search(query, None, None, 10)
+                .into_iter()
+                .map(|session| session.id)
+                .collect();
+            ids.sort();
+            ids
+        };
+        assert_eq!(ids("account:corp token"), ["b"]);
+        assert_eq!(ids("account:default"), ["a"]);
+        assert_eq!(ids("-account:corp"), ["a"]);
+        assert_eq!(ids("account:default,corp"), ["a", "b"]);
+    }
+
+    #[test]
     fn plain_text_search_matches_directory_substrings() {
         let temp = tempdir().unwrap();
         let index = SessionIndex::open(temp.path().join("index")).unwrap();

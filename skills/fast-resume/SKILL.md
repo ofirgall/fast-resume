@@ -17,7 +17,7 @@ Use `fr` as a local session discovery tool. Do not parse its human table.
    ```
 
 2. Read `sessions` and `meta` from the single JSON object on stdout.
-3. Prefer `agent:`, `dir:`, and `date:` filters when the user gives this context.
+3. Prefer `agent:`, `dir:`, `account:` (Claude accounts under claude-swap), and `date:` filters when the user gives this context.
 4. If `meta.state` is `more` and more candidates are needed, repeat the same command with:
 
    ```bash

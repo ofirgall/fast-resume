@@ -61,11 +61,13 @@ pub struct ParsedQuery {
     pub text: String,
     pub agent: Option<Filter>,
     pub directory: Option<Filter>,
+    pub account: Option<Filter>,
     pub date: Option<DateFilter>,
 }
 
-static KEYWORD_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(-?)(agent|dir|date):(?:"([^"]+)"|(\S+))"#).expect("valid regex"));
+static KEYWORD_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r#"(-?)(agent|dir|account|date):(?:"([^"]+)"|(\S+))"#).expect("valid regex")
+});
 
 static RELATIVE_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"^([<>])?(\d+)(m|h|d|w|mo|y)$").expect("valid regex"));
@@ -73,6 +75,7 @@ static RELATIVE_RE: Lazy<Regex> =
 pub fn parse_query(query: &str) -> ParsedQuery {
     let mut agent = None;
     let mut directory = None;
+    let mut account = None;
     let mut date = None;
 
     for caps in KEYWORD_RE.captures_iter(query) {
@@ -87,6 +90,7 @@ pub fn parse_query(query: &str) -> ParsedQuery {
         match keyword {
             "agent" => agent = Some(parse_agent_filter_value(value, negated)),
             "dir" => directory = Some(parse_filter_value(value, negated)),
+            "account" => account = Some(parse_filter_value(value, negated)),
             "date" => date = parse_date_value(value, negated),
             _ => {}
         }
@@ -99,6 +103,7 @@ pub fn parse_query(query: &str) -> ParsedQuery {
         text,
         agent,
         directory,
+        account,
         date,
     }
 }
@@ -233,6 +238,15 @@ mod tests {
         assert_eq!(parsed.text, "auth");
         assert_eq!(parsed.agent.unwrap().include, vec!["claude"]);
         assert_eq!(parsed.directory.unwrap().include, vec!["my project"]);
+    }
+
+    #[test]
+    fn parses_account_keyword() {
+        let parsed = parse_query("account:work,!default auth");
+        let account = parsed.account.unwrap();
+        assert_eq!(account.include, ["work"]);
+        assert_eq!(account.exclude, ["default"]);
+        assert_eq!(parsed.text, "auth");
     }
 
     #[test]
