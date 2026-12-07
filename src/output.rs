@@ -5,6 +5,7 @@ use serde::Serialize;
 
 use crate::adapters::adapter_for;
 use crate::model::Session;
+use crate::snippet::preview_snippet;
 
 pub const DEFAULT_LIST_LIMIT: usize = 50;
 pub const LIST_SCHEMA_VERSION: u32 = 1;
@@ -20,10 +21,13 @@ struct SessionOutput<'a> {
     timestamp: &'a chrono::DateTime<chrono::Local>,
     message_count: usize,
     resume_command: Vec<String>,
+    /// The preview text for the query, with `--snippet`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    snippet: Option<String>,
 }
 
 impl<'a> SessionOutput<'a> {
-    fn new(session: &'a Session, force_yolo: bool) -> Self {
+    fn new(session: &'a Session, force_yolo: bool, snippet_for: Option<&str>) -> Self {
         let resume_command = adapter_for(&session.agent)
             .map(|adapter| adapter.resume_command(session, force_yolo || session.yolo))
             .unwrap_or_default();
@@ -36,6 +40,7 @@ impl<'a> SessionOutput<'a> {
             timestamp: &session.timestamp,
             message_count: session.message_count,
             resume_command,
+            snippet: snippet_for.map(|query| preview_snippet(session, query)),
         }
     }
 }
@@ -71,6 +76,7 @@ pub fn print_sessions_json(
     offset: usize,
     limit: usize,
     force_yolo: bool,
+    snippet_for: Option<&str>,
 ) -> Result<()> {
     let returned = sessions.len();
     let has_more = offset.saturating_add(returned) < total;
@@ -85,7 +91,7 @@ pub fn print_sessions_json(
         schema_version: LIST_SCHEMA_VERSION,
         sessions: sessions
             .iter()
-            .map(|session| SessionOutput::new(session, force_yolo))
+            .map(|session| SessionOutput::new(session, force_yolo, snippet_for))
             .collect(),
         meta: PaginationMeta {
             state,
@@ -160,7 +166,7 @@ mod tests {
 
         let json = serde_json::to_value(SessionListOutput {
             schema_version: LIST_SCHEMA_VERSION,
-            sessions: vec![SessionOutput::new(&session, false)],
+            sessions: vec![SessionOutput::new(&session, false, None)],
             meta: PaginationMeta {
                 state: PaginationState::More,
                 total: 2,
@@ -178,5 +184,21 @@ mod tests {
         assert!(json["sessions"][0].get("content").is_none());
         assert!(json["sessions"][0].get("mtime").is_none());
         assert!(json["sessions"][0].get("yolo").is_none());
+        assert!(json["sessions"][0].get("snippet").is_none());
+    }
+
+    #[test]
+    fn snippet_starts_near_the_first_match() {
+        let content = format!("» {}\n\n  the needle is here", "hay ".repeat(400));
+        let session = Session::new("id", "claude", "Title", "/repo", Local::now(), content, 2);
+
+        let output = SessionOutput::new(&session, false, Some("account:me needle"));
+        let snippet = output.snippet.unwrap();
+        assert!(snippet.starts_with("...\n"));
+        assert!(snippet.ends_with("the needle is here"));
+        assert!(snippet.len() < 1_000);
+
+        let output = SessionOutput::new(&session, false, Some(""));
+        assert!(output.snippet.unwrap().starts_with("» hay"));
     }
 }

@@ -137,7 +137,7 @@ fr --stats
 
 Continue with the same query and filters plus `--offset <next_offset>` only while `meta.state` is `more`. Stop on `complete` or `past_end`. `--all` returns every match from the requested offset; it conflicts with an explicit `--limit`.
 
-The JSON session objects omit indexed conversation content and internal refresh fields. `--yolo` changes supported `resume_command` values but never starts a session in JSON mode.
+The JSON session objects omit indexed conversation content and internal refresh fields. `--snippet` adds `snippet`, the text the TUI's preview pane shows for the query: the start of the conversation, or the stretch from just before the first matching term, up to about 6,000 characters. User turns start with `» `, agent turns with two spaces, and turns are separated by a blank line. A launcher with its own preview can fetch the selected row alone with the same query plus `--offset <row> --limit 1 --snippet`. `--yolo` changes supported `resume_command` values but never starts a session in JSON mode.
 
 Non-interactive calls refresh the index first. If another `fr` process holds the refresh lock, the call prints a notice on stderr and waits. Pass `--no-refresh` to skip the scan and serve the last indexed state immediately.
 
@@ -160,6 +160,7 @@ Options:
       --limit <N>         Maximum sessions to return (default: 50)
       --offset <N>        Skip matching sessions
       --all               Return all matches from the requested offset
+      --snippet           Add each session's preview text to JSON output
       --no-refresh        Serve the existing index without scanning for changes
       --rebuild           Rebuild the Tantivy index from a fresh scan
       --stats             Show index and session statistics

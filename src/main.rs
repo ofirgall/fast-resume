@@ -51,6 +51,11 @@ struct Args {
     #[arg(long, conflicts_with = "stats")]
     json: bool,
 
+    /// Add each session's preview text for the query to JSON output (`snippet`):
+    /// the start of the conversation, or the stretch around the first match.
+    #[arg(long, requires = "json")]
+    snippet: bool,
+
     /// Maximum sessions to return in list or JSON output.
     #[arg(long, value_parser = parse_positive_usize, conflicts_with = "all")]
     limit: Option<usize>,
@@ -189,7 +194,14 @@ fn main() -> Result<()> {
             )
             .context("search failed")?;
         if args.json {
-            print_sessions_json(&results, total, offset, limit, args.yolo)?;
+            print_sessions_json(
+                &results,
+                total,
+                offset,
+                limit,
+                args.yolo,
+                args.snippet.then_some(query.as_str()),
+            )?;
         } else {
             print_sessions_table(&results, total, offset);
         }
