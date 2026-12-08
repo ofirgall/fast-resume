@@ -42,7 +42,7 @@ dir:backend,!test
 
 ### Claude accounts
 
-With [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) profiles, fast-resume reads every account's Claude sessions (see [How it works](how-it-works.md#claude-code-accounts)). Account filters match the account's email by case-insensitive substring, `default` for `~/.claude`, or the short label shown in the result list (a cswap alias, else the email's local part):
+With [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) profiles, fast-resume reads every account's Claude sessions (see [How it works](how-it-works.md#claude-code-accounts)). Account filters match the account's email by case-insensitive substring, `default` for `~/.claude`, or the short label shown in the result list (a cswap alias, else the email's local part for personal mail such as `@gmail.com` and the whole email otherwise):
 
 ```text
 account:work             # One account, by label or part of its email

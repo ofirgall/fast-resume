@@ -126,7 +126,7 @@ pub(crate) fn discover_from(
         },
     });
     for (dir, email, alias) in profiles {
-        let label = alias.unwrap_or_else(|| email.split('@').next().unwrap_or(&email).to_string());
+        let label = alias.unwrap_or_else(|| email_label(&email));
         roots.push(ClaudeRoot {
             projects_dir: dir.join("projects"),
             account: email.clone(),
@@ -135,6 +135,42 @@ pub(crate) fn discover_from(
         });
     }
     roots
+}
+
+/// Mail providers whose addresses are labelled by their local part alone: their domain
+/// says nothing about the account, unlike a work domain.
+const PERSONAL_MAIL_DOMAINS: &[&str] = &[
+    "gmail.com",
+    "googlemail.com",
+    "outlook.com",
+    "hotmail.com",
+    "live.com",
+    "msn.com",
+    "icloud.com",
+    "me.com",
+    "mac.com",
+    "yahoo.com",
+    "proton.me",
+    "protonmail.com",
+    "pm.me",
+    "aol.com",
+    "gmx.com",
+    "fastmail.com",
+];
+
+/// An account's label without a cswap alias: the local part of a personal mail
+/// address (`me@gmail.com` is `me`), else the whole address (`me@corp.io`).
+fn email_label(email: &str) -> String {
+    match email.split_once('@') {
+        Some((local, domain))
+            if PERSONAL_MAIL_DOMAINS
+                .iter()
+                .any(|personal| domain.eq_ignore_ascii_case(personal)) =>
+        {
+            local.to_string()
+        }
+        _ => email.to_string(),
+    }
 }
 
 /// cswap's backup root: `$XDG_DATA_HOME/claude-swap` or
@@ -270,7 +306,7 @@ mod tests {
                 ("default", "default", &ClaudeLaunch::Plain),
                 (
                     "me@example.com",
-                    "me",
+                    "me@example.com",
                     &ClaudeLaunch::Cswap("me@example.com".into())
                 ),
                 (
@@ -284,6 +320,14 @@ mod tests {
             roots[2].projects_dir,
             root.join("sessions/2-work_corp.io/projects")
         );
+    }
+
+    #[test]
+    fn personal_mail_is_labelled_by_its_local_part_and_other_mail_in_full() {
+        assert_eq!(email_label("me@gmail.com"), "me");
+        assert_eq!(email_label("me@GMail.com"), "me");
+        assert_eq!(email_label("ofir@getdrift.ai"), "ofir@getdrift.ai");
+        assert_eq!(email_label("2-me_corp.io"), "2-me_corp.io");
     }
 
     #[test]
