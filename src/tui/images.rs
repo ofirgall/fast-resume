@@ -28,7 +28,19 @@ pub(super) struct AgentImages {
 
 impl AgentImages {
     pub(super) fn load(protocol: ImageProtocol) -> Option<Self> {
+        // Querying the terminal writes escape sequences and reads the replies from stdin.
+        // A reply that comes back after the read gave up (a multiplexer that forwards the
+        // kitty query but answers the status report itself) lands in the search box as
+        // `Gi=31;OK`, so skip the query when the protocol and cell size are known already.
+        if let Some(picker) = known_picker(protocol) {
+            return Self::from_picker(&picker);
+        }
         let mut picker = terminal_picker();
+        if detect_image_protocol(ImageProtocol::Auto) == Some(ProtocolType::Kitty)
+            && !picker.capabilities().contains(&Capability::Kitty)
+        {
+            drain_late_kitty_reply();
+        }
         let protocol_type = match protocol {
             ImageProtocol::Auto => {
                 let queried = picker.protocol_type();
@@ -43,15 +55,69 @@ impl AgentImages {
             ImageProtocol::Iterm2 => ProtocolType::Iterm2,
         };
         picker.set_protocol_type(protocol_type);
+        Self::from_picker(&picker)
+    }
 
-        let row = load_agent_protocols(&picker, Size::new(2, 1));
-        let preview = load_agent_protocols(&picker, Size::new(8, 4));
+    fn from_picker(picker: &Picker) -> Option<Self> {
+        let row = load_agent_protocols(picker, Size::new(2, 1));
+        let preview = load_agent_protocols(picker, Size::new(8, 4));
         if preview.is_empty() {
             return None;
         }
 
         Some(Self { row, preview })
     }
+}
+
+/// A picker built without querying the terminal: the protocol comes from the flag or the
+/// environment and the cell size from the window's pixel size.
+fn known_picker(protocol: ImageProtocol) -> Option<Picker> {
+    let protocol_type = detect_image_protocol(protocol)?;
+    let window = crossterm::terminal::window_size().ok()?;
+    let font_size =
+        cell_size_from_window(window.columns, window.rows, window.width, window.height)?;
+    #[allow(deprecated)]
+    let mut picker = Picker::from_fontsize(font_size);
+    picker.set_protocol_type(protocol_type);
+    Some(picker)
+}
+
+/// Swallow a kitty graphics reply that came back after the capability query stopped
+/// reading. herdr answers the query's status report itself but forwards the kitty query
+/// to the terminal, so `ESC _Gi=31;OK ESC \\` arrives late and would otherwise be read as
+/// typing (`Gi=31;OK` in the search box). Reads stdin, in the TUI's raw mode, until the
+/// reply's terminator or a short timeout; anything else read meanwhile is dropped too.
+fn drain_late_kitty_reply() {
+    use std::time::{Duration, Instant};
+    const TIMEOUT: Duration = Duration::from_millis(500);
+    let deadline = Instant::now() + TIMEOUT;
+    let mut seen = Vec::new();
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return;
+        }
+        let mut fd = libc::pollfd { fd: libc::STDIN_FILENO, events: libc::POLLIN, revents: 0 };
+        let ready = unsafe { libc::poll(&mut fd, 1, left.as_millis() as libc::c_int) };
+        if ready <= 0 {
+            return;
+        }
+        let mut buf = [0u8; 256];
+        let read = unsafe { libc::read(libc::STDIN_FILENO, buf.as_mut_ptr().cast(), buf.len()) };
+        if read <= 0 {
+            return;
+        }
+        seen.extend_from_slice(&buf[..read as usize]);
+        if let Some(start) = find(&seen, b"\x1b_G")
+            && find(&seen[start..], b"\x1b\\").is_some()
+        {
+            return;
+        }
+    }
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|window| window == needle)
 }
 
 fn terminal_picker() -> Picker {

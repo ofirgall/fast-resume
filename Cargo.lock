@@ -786,6 +786,7 @@ dependencies = [
  "dirs",
  "fs4",
  "image",
+ "libc",
  "md5",
  "once_cell",
  "ratatui",
