@@ -154,6 +154,8 @@ Arguments:
 Options:
   -a, --agent <AGENT>     Filter by agent
   -d, --directory <DIR>   Filter by directory substring
+      --current-dir       Only sessions in the current directory or below it
+      --current-repo      Only sessions in the current git repository
       --list              List sessions to stdout instead of opening the TUI
                           [alias: --no-tui]
       --json              Output a stable JSON session list

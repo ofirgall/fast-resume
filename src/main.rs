@@ -43,6 +43,15 @@ struct Args {
     #[arg(short, long)]
     directory: Option<String>,
 
+    /// Only sessions started in the current directory or below it (`-d "$PWD"`).
+    #[arg(long, conflicts_with_all = ["directory", "current_repo"])]
+    current_dir: bool,
+
+    /// Only sessions started in the current git repository (its top-level directory or
+    /// below it).
+    #[arg(long, conflicts_with = "directory")]
+    current_repo: bool,
+
     /// List sessions to stdout instead of opening the TUI.
     #[arg(long = "list", visible_alias = "no-tui")]
     list_only: bool,
@@ -132,6 +141,12 @@ struct Args {
 fn main() -> Result<()> {
     let mut args = Args::parse();
     apply_settings(&mut args, load_settings(&config_file())?);
+    if args.current_dir {
+        let cwd = env::current_dir().context("failed to read the current directory")?;
+        args.directory = Some(cwd.to_string_lossy().into_owned());
+    } else if args.current_repo {
+        args.directory = Some(current_repo_root()?);
+    }
     if args.agent_context {
         print!("{}", include_str!("../skills/fast-resume/SKILL.md"));
         return Ok(());
@@ -266,6 +281,18 @@ fn kv_ai_command(command: Vec<String>) -> Vec<String> {
         .map(String::from)
         .chain(claude)
         .collect()
+}
+
+/// The top-level directory of the git repository the current directory is in.
+fn current_repo_root() -> Result<String> {
+    let output = Command::new("git")
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .context("failed to run git")?;
+    if !output.status.success() {
+        bail!("--current-repo: the current directory is not inside a git repository");
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
 /// Fill in the config file's defaults; a yolo flag on the command line beats either yolo
