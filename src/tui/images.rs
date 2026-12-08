@@ -97,7 +97,11 @@ fn drain_late_kitty_reply() {
         if left.is_zero() {
             return;
         }
-        let mut fd = libc::pollfd { fd: libc::STDIN_FILENO, events: libc::POLLIN, revents: 0 };
+        let mut fd = libc::pollfd {
+            fd: libc::STDIN_FILENO,
+            events: libc::POLLIN,
+            revents: 0,
+        };
         let ready = unsafe { libc::poll(&mut fd, 1, left.as_millis() as libc::c_int) };
         if ready <= 0 {
             return;
@@ -117,7 +121,9 @@ fn drain_late_kitty_reply() {
 }
 
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack.windows(needle.len()).position(|window| window == needle)
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
 }
 
 fn terminal_picker() -> Picker {
