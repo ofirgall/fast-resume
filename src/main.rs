@@ -7,7 +7,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, ValueEnum};
 use fast_resume::adapters::all_adapters;
-use fast_resume::config::{VERSION, index_dir, is_agent};
+use fast_resume::config::{Settings, VERSION, config_file, index_dir, is_agent, load_settings};
 use fast_resume::index::SessionIndex;
 use fast_resume::output::{DEFAULT_LIST_LIMIT, print_sessions_json, print_sessions_table};
 use fast_resume::search::SearchEngine;
@@ -99,6 +99,10 @@ struct Args {
     #[arg(long)]
     no_yolo: bool,
 
+    /// Resume Claude sessions inside KoalaVim as its AI sidekick (`kv --ai -- ...`).
+    #[arg(long)]
+    kv: bool,
+
     /// Retained as a hidden no-op for compatibility with the Python CLI.
     #[arg(long = "no-version-check", hide = true)]
     _no_version_check: bool,
@@ -126,7 +130,8 @@ struct Args {
 }
 
 fn main() -> Result<()> {
-    let args = Args::parse();
+    let mut args = Args::parse();
+    apply_settings(&mut args, load_settings(&config_file())?);
     if args.agent_context {
         print!("{}", include_str!("../skills/fast-resume/SKILL.md"));
         return Ok(());
@@ -224,10 +229,52 @@ fn main() -> Result<()> {
         args.theme.into(),
     )? {
         TuiExit::Quit => Ok(()),
-        TuiExit::Resume { command, directory } => match args.emit_resume {
-            Some(path) => emit_resume(&path, &command, &directory),
-            None => exec_resume(command, directory),
-        },
+        TuiExit::Resume { command, directory } => {
+            let command = if args.kv {
+                kv_ai_command(command)
+            } else {
+                command
+            };
+            match args.emit_resume {
+                Some(path) => emit_resume(&path, &command, &directory),
+                None => exec_resume(command, directory),
+            }
+        }
+    }
+}
+
+/// Wrap a Claude resume command in `kv --ai --`, KoalaVim as the session's parent. The
+/// account carries over: `cswap run <account> -- ...` becomes `cswap <account> ...`, and
+/// `env -u CLAUDE_CONFIG_DIR claude ...` (the default store) becomes plain `claude ...`.
+/// Other agents' commands are returned unchanged.
+fn kv_ai_command(command: Vec<String>) -> Vec<String> {
+    let is = |i: usize, word: &str| command.get(i).is_some_and(|w| w == word);
+    let claude: Vec<String> = if is(0, "cswap") && is(1, "run") && is(3, "--") {
+        ["cswap".to_string(), command[2].clone()]
+            .into_iter()
+            .chain(command[4..].iter().cloned())
+            .collect()
+    } else if is(0, "env") && is(1, "-u") && is(2, "CLAUDE_CONFIG_DIR") && is(3, "claude") {
+        command[3..].to_vec()
+    } else if is(0, "claude") {
+        command
+    } else {
+        return command;
+    };
+    ["kv", "--ai", "--"]
+        .into_iter()
+        .map(String::from)
+        .chain(claude)
+        .collect()
+}
+
+/// Fill in the config file's defaults; a yolo flag on the command line beats either yolo
+/// setting.
+fn apply_settings(args: &mut Args, settings: Settings) {
+    args.kv |= settings.kv;
+    if !args.yolo && !args.no_yolo {
+        args.yolo = settings.yolo;
+        args.no_yolo = settings.no_yolo;
     }
 }
 
@@ -360,6 +407,48 @@ mod tests {
             self.commands.push(command.to_vec());
             io::Error::new(io::ErrorKind::NotFound, "missing command")
         }
+    }
+
+    fn words(s: &str) -> Vec<String> {
+        s.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn settings_fill_defaults_and_command_line_yolo_wins() {
+        let settings = Settings {
+            kv: true,
+            yolo: false,
+            no_yolo: true,
+        };
+        let mut args = Args::parse_from(["fr"]);
+        apply_settings(&mut args, settings);
+        assert!(args.kv && args.no_yolo && !args.yolo);
+
+        let mut args = Args::parse_from(["fr", "--yolo"]);
+        apply_settings(&mut args, settings);
+        assert!(args.yolo && !args.no_yolo);
+    }
+
+    #[test]
+    fn kv_ai_command_wraps_claude_launches_and_keeps_others() {
+        assert_eq!(
+            kv_ai_command(words("claude --resume abc")),
+            words("kv --ai -- claude --resume abc")
+        );
+        assert_eq!(
+            kv_ai_command(words("env -u CLAUDE_CONFIG_DIR claude --resume abc")),
+            words("kv --ai -- claude --resume abc")
+        );
+        assert_eq!(
+            kv_ai_command(words(
+                "cswap run me@x.io -- --dangerously-skip-permissions --resume abc"
+            )),
+            words("kv --ai -- cswap me@x.io --dangerously-skip-permissions --resume abc")
+        );
+        assert_eq!(
+            kv_ai_command(words("codex resume abc")),
+            words("codex resume abc")
+        );
     }
 
     #[test]

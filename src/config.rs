@@ -188,6 +188,56 @@ fn cache_dir_from(xdg_cache_home: Option<PathBuf>, home: &Path) -> PathBuf {
         .join("fast-resume")
 }
 
+/// Defaults read from `config.toml`, each the same as its command-line flag.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Settings {
+    /// Resume Claude sessions inside KoalaVim (`--kv`).
+    pub kv: bool,
+    /// Resume with auto-approve flags where supported (`--yolo`).
+    pub yolo: bool,
+    /// Resume without auto-approve flags and skip the yolo dialog (`--no-yolo`).
+    pub no_yolo: bool,
+}
+
+/// `$XDG_CONFIG_HOME/fast-resume/config.toml`, or `~/.config/fast-resume/config.toml`.
+pub fn config_file() -> PathBuf {
+    config_file_from(
+        env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
+        &home_dir(),
+    )
+}
+
+fn config_file_from(xdg_config_home: Option<PathBuf>, home: &Path) -> PathBuf {
+    xdg_config_home
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".config"))
+        .join("fast-resume")
+        .join("config.toml")
+}
+
+/// The settings in `path`; defaults when the file does not exist.
+pub fn load_settings(path: &Path) -> anyhow::Result<Settings> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Settings::default()),
+        Err(err) => {
+            return Err(
+                anyhow::Error::new(err).context(format!("failed to read {}", path.display()))
+            );
+        }
+    };
+    let settings: Settings = toml::from_str(&text)
+        .map_err(|err| anyhow::anyhow!("invalid config {}: {err}", path.display()))?;
+    if settings.yolo && settings.no_yolo {
+        anyhow::bail!(
+            "invalid config {}: yolo and no_yolo are both set",
+            path.display()
+        );
+    }
+    Ok(settings)
+}
+
 pub fn index_dir() -> PathBuf {
     cache_dir().join("tantivy_index")
 }
@@ -347,6 +397,41 @@ pub fn vscode_workspace_storage_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn config_file_follows_absolute_xdg_config_home() {
+        let home = Path::new("/home/me");
+        assert_eq!(
+            config_file_from(Some("/xdg".into()), home),
+            PathBuf::from("/xdg/fast-resume/config.toml")
+        );
+        assert_eq!(
+            config_file_from(Some("relative".into()), home),
+            PathBuf::from("/home/me/.config/fast-resume/config.toml")
+        );
+    }
+
+    #[test]
+    fn load_settings_reads_flags_and_defaults_when_missing() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("config.toml");
+        assert_eq!(load_settings(&path).unwrap(), Settings::default());
+
+        fs::write(&path, "kv = true\nno_yolo = true\n").unwrap();
+        assert_eq!(
+            load_settings(&path).unwrap(),
+            Settings {
+                kv: true,
+                yolo: false,
+                no_yolo: true
+            }
+        );
+
+        fs::write(&path, "kvv = true\n").unwrap();
+        assert!(load_settings(&path).is_err());
+        fs::write(&path, "yolo = true\nno_yolo = true\n").unwrap();
+        assert!(load_settings(&path).is_err());
+    }
 
     #[test]
     fn agent_order_is_alphabetical_by_visible_badge() {

@@ -172,6 +172,8 @@ Options:
       --yolo              Force auto-approve flags where supported
       --no-yolo           Resume without auto-approve flags and skip the
                           yolo dialog
+      --kv                Resume Claude sessions inside KoalaVim
+                          (kv --ai -- ...)
       --theme <THEME>      Select auto, dark, or light TUI colors
                           [env: FAST_RESUME_THEME=] [default: auto]
       --images            Enable agent artwork when supported

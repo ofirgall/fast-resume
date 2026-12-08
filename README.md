@@ -88,7 +88,14 @@ Run `fr --agent-context` to print the bundled [Agent Skill](skills/fast-resume/S
 
 ## Configuration
 
-No configuration is required. The Tantivy index follows the XDG Base Directory specification. It lives at `$XDG_CACHE_HOME/fast-resume/tantivy_index` when `XDG_CACHE_HOME` is an absolute path, or at `~/.cache/fast-resume/tantivy_index` by default. It is rebuilt automatically when its schema changes.
+No configuration is required. Defaults for some flags can be set in `$XDG_CONFIG_HOME/fast-resume/config.toml` (`~/.config/fast-resume/config.toml` by default); a yolo flag on the command line overrides them:
+
+```toml
+kv = true        # --kv: resume Claude sessions inside KoalaVim
+no_yolo = true   # --no-yolo (or yolo = true for --yolo)
+```
+
+The Tantivy index follows the XDG Base Directory specification. It lives at `$XDG_CACHE_HOME/fast-resume/tantivy_index` when `XDG_CACHE_HOME` is an absolute path, or at `~/.cache/fast-resume/tantivy_index` by default. It is rebuilt automatically when its schema changes.
 
 To reset it manually:
 
