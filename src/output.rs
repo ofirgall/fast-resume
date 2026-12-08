@@ -4,7 +4,7 @@ use anyhow::Result;
 use serde::Serialize;
 
 use crate::adapters::adapter_for;
-use crate::model::Session;
+use crate::model::{Session, short_directories};
 use crate::snippet::preview_snippet;
 
 pub const DEFAULT_LIST_LIMIT: usize = 50;
@@ -118,12 +118,13 @@ pub fn print_sessions_table(sessions: &[Session], total: usize, offset: usize) {
 
     println!("{:<15}  {:<52}  {:<38}  ID", "Agent", "Title", "Directory");
     println!("{}", "-".repeat(124));
+    let short_dirs = short_directories(sessions.iter().map(|session| session.directory.as_str()));
     for session in sessions {
         println!(
             "{:<15}  {:<52}  {:<38}  {}",
             session.agent,
             truncate_for_terminal(&session.title, 52),
-            truncate_for_terminal(&session.display_directory(), 38),
+            truncate_for_terminal(&short_dirs[&session.directory], 38),
             session.id
         );
     }

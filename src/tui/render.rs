@@ -10,7 +10,7 @@ use ratatui_image::{Image as TuiImage, protocol::Protocol};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::config::{AGENTS, VERSION};
-use crate::model::Session;
+use crate::model::{Session, short_directories};
 
 use super::layout::{self, MainLayout};
 use super::mouse::{ClickRegions, ClickTarget};
@@ -498,7 +498,7 @@ fn draw_results(frame: &mut Frame, area: Rect, state: &AppState) {
         return;
     }
 
-    let columns = result_columns(inner.width);
+    let columns = result_columns(inner.width, state.images.is_some());
     draw_result_header(frame, inner, columns, &state.theme);
 
     let rows_area = Rect::new(
@@ -529,6 +529,12 @@ fn draw_results(frame: &mut Frame, area: Rect, state: &AppState) {
     );
     state.results_offset.set(start);
     let end = (start + max_rows).min(state.visible.len());
+    let short_dirs = short_directories(
+        state
+            .visible
+            .iter()
+            .map(|session| session.directory.as_str()),
+    );
 
     for (screen_row, session) in state.visible[start..end].iter().enumerate() {
         let row_y = rows_area.y + screen_row as u16;
@@ -538,6 +544,7 @@ fn draw_results(frame: &mut Frame, area: Rect, state: &AppState) {
             row_y,
             columns,
             session,
+            &short_dirs[&session.directory],
             start + screen_row,
             state,
         );
@@ -581,7 +588,8 @@ struct ResultColumns {
     age_w: u16,
 }
 
-fn result_columns(width: u16) -> ResultColumns {
+/// With agent icons the agent column holds the pointer and the icon only.
+fn result_columns(width: u16, icons: bool) -> ResultColumns {
     let (agent_w, dir_w, turns_w, age_w) = if width >= 100 {
         (15, 32, 7, 10)
     } else if width >= 72 {
@@ -589,6 +597,7 @@ fn result_columns(width: u16) -> ResultColumns {
     } else {
         (13, 0, 5, 8)
     };
+    let agent_w = if icons { ICON_AGENT_W } else { agent_w };
     let fixed = agent_w + dir_w + turns_w + age_w + 4;
     let title_w = width.saturating_sub(fixed).max(16);
     let agent_x = 0;
@@ -610,6 +619,9 @@ fn result_columns(width: u16) -> ResultColumns {
     }
 }
 
+/// The agent column's width with icons: the pointer, a space and the 2-cell icon.
+const ICON_AGENT_W: u16 = 4;
+
 fn account_label(account: &str) -> Option<&'static str> {
     crate::claude_accounts::label_for(account)
 }
@@ -629,7 +641,11 @@ fn draw_result_header(frame: &mut Frame, inner: Rect, columns: ResultColumns, th
         columns.agent_x,
         0,
         columns.agent_w,
-        "  Agent",
+        if columns.agent_w == ICON_AGENT_W {
+            ""
+        } else {
+            "  Agent"
+        },
         style,
     );
     draw_cell(
@@ -664,12 +680,14 @@ fn draw_result_header(frame: &mut Frame, inner: Rect, columns: ResultColumns, th
     draw_cell(frame, inner, columns.age_x, 0, columns.age_w, "Age", style);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_result_row(
     frame: &mut Frame,
     rows_area: Rect,
     row_y: u16,
     columns: ResultColumns,
     session: &Session,
+    short_dir: &str,
     index: usize,
     state: &AppState,
 ) {
@@ -713,7 +731,11 @@ fn draw_result_row(
             TuiImage::new(protocol).allow_clipping(true),
             Rect::new(rows_area.x + 2, row_y, 2, 1),
         );
-        5
+        if columns.agent_w == ICON_AGENT_W {
+            columns.agent_w
+        } else {
+            5
+        }
     } else {
         2
     };
@@ -763,7 +785,7 @@ fn draw_result_row(
             columns.dir_x,
             row_y - rows_area.y,
             columns.dir_w,
-            &truncate(&session.display_directory(), columns.dir_w as usize),
+            &truncate(short_dir, columns.dir_w as usize),
             row_style.fg(state.theme.muted),
         );
     }
@@ -1497,7 +1519,7 @@ mod tests {
 
     #[test]
     fn narrow_results_reserve_room_for_the_longest_agent_badge() {
-        let columns = result_columns(60);
+        let columns = result_columns(60, false);
 
         assert_eq!(columns.agent_w, 13);
         assert_eq!(columns.agent_w - 5, "opencode".width() as u16);

@@ -56,6 +56,73 @@ impl Session {
     }
 }
 
+/// Short names for directories, keyed by directory: each is its last path component,
+/// with components before it added, one at a time, while another directory in the set
+/// would end the same way (`~/a/api` and `~/b/api` become `a/api` and `b/api`). Paths
+/// under the home directory count `~` as their first component; an empty directory is
+/// `n/a`.
+pub fn short_directories<'a>(
+    directories: impl IntoIterator<Item = &'a str>,
+) -> HashMap<String, String> {
+    let home = env::var("HOME").unwrap_or_default();
+    let mut paths: Vec<(&str, Vec<String>, usize)> = Vec::new();
+    for directory in directories {
+        if paths.iter().any(|(seen, ..)| *seen == directory) {
+            continue;
+        }
+        let display = if !home.is_empty() && directory.starts_with(&home) {
+            format!("~{}", &directory[home.len()..])
+        } else {
+            directory.to_string()
+        };
+        let parts: Vec<String> = display
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .map(str::to_string)
+            .collect();
+        paths.push((directory, parts, 1));
+    }
+
+    let suffix = |parts: &[String], depth: usize| -> String {
+        parts[parts.len().saturating_sub(depth)..].join("/")
+    };
+    loop {
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for (_, parts, depth) in &paths {
+            *counts.entry(suffix(parts, *depth)).or_default() += 1;
+        }
+        let mut deepened = false;
+        for (_, parts, depth) in &mut paths {
+            if counts[&suffix(parts, *depth)] > 1 && *depth < parts.len() {
+                *depth += 1;
+                deepened = true;
+            }
+        }
+        if !deepened {
+            break;
+        }
+    }
+
+    paths
+        .into_iter()
+        .map(|(directory, parts, depth)| {
+            let name = if directory.is_empty() {
+                "n/a".to_string()
+            } else if parts.is_empty() {
+                "/".to_string()
+            } else if depth >= parts.len()
+                && !parts[0].starts_with('~')
+                && directory.starts_with('/')
+            {
+                format!("/{}", parts.join("/"))
+            } else {
+                suffix(&parts, depth)
+            };
+            (directory.to_string(), name)
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone)]
 pub struct RawAdapterStats {
     pub agent: &'static str,
@@ -113,4 +180,31 @@ pub fn sort_and_dedupe_sessions(sessions: Vec<Session>) -> Vec<Session> {
     let mut sessions: Vec<_> = by_key.into_values().collect();
     sessions.sort_by_key(|session| std::cmp::Reverse(session.timestamp));
     sessions
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_directories_add_parents_only_while_names_collide() {
+        let names = short_directories([
+            "/w/a/api", "/w/b/api", "/w/c/web", "/x/a/api", "", "/w/c/web",
+        ]);
+        assert_eq!(names["/w/c/web"], "web");
+        assert_eq!(names["/w/b/api"], "b/api");
+        assert_eq!(names["/w/a/api"], "/w/a/api");
+        assert_eq!(names["/x/a/api"], "/x/a/api");
+        assert_eq!(names[""], "n/a");
+        assert_eq!(names.len(), 5);
+    }
+
+    #[test]
+    fn short_directories_show_a_whole_path_from_its_root() {
+        let names = short_directories(["/a/b", "/b", "/r/x/y/c", "/r/z/y/c"]);
+        assert_eq!(names["/b"], "/b");
+        assert_eq!(names["/a/b"], "/a/b");
+        assert_eq!(names["/r/x/y/c"], "x/y/c");
+        assert_eq!(names["/r/z/y/c"], "z/y/c");
+    }
 }

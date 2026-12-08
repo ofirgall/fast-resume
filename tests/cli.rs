@@ -270,7 +270,8 @@ fn list_stats_and_rebuild_work_through_the_binary() {
     assert!(list_stdout.contains("ID"));
     assert!(list_stdout.contains("codex"));
     assert!(list_stdout.contains("Review binary CLI coverage"));
-    assert!(list_stdout.contains("/repo/backend"));
+    assert!(list_stdout.contains("backend"));
+    assert!(!list_stdout.contains("/repo/backend"));
     assert!(list_stdout.contains("abc123"));
     assert!(list_stdout.contains("Showing 1 of 1 sessions"));
 
