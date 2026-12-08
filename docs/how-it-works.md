@@ -60,7 +60,7 @@ Empty overrides use the default. `XDG_DATA_HOME` must be absolute; relative valu
 | `~/.claude` while `CLAUDE_CONFIG_DIR` points elsewhere | `env -u CLAUDE_CONFIG_DIR claude --resume <id>` |
 | `~/.claude` otherwise, or no cswap profiles | `claude --resume <id>` |
 
-A store that cannot be read fails the Claude scan, so its indexed sessions are kept. JSON output carries the account as `account` when a session has one.
+A store that cannot be read fails the Claude scan, so its indexed sessions are kept. JSON output carries the account as `account` when a session has one, and its short name as `account_label`. The `default` account's label is the email `~/.claude` is logged in as (`~/.claude.json`), the last account a plain `claude` logged on with, since the store does not record which account ran each session; a label shared with a cswap profile matches both in `account:`.
 
 Pi discovery respects `PI_CODING_AGENT_SESSION_DIR`, `PI_CODING_AGENT_DIR`, and the global `settings.json` `sessionDir`. Project-local `sessionDir` overrides outside that configured store cannot be discovered automatically.
 

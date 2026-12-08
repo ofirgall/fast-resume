@@ -607,16 +607,23 @@ impl IndexUpdater<'_> {
 /// `account:` takes an email (or part of one), `default`, or the short label
 /// shown in the TUI (a cswap alias); labels resolve to their account.
 fn resolve_account_labels(filter: Filter) -> Filter {
+    // A label can name several stores: the default store is labelled by its login, which
+    // may also have a cswap profile.
     let resolve = |value: String| {
-        crate::claude_accounts::accounts()
+        let accounts: Vec<String> = crate::claude_accounts::accounts()
             .into_iter()
-            .find(|root| root.label.eq_ignore_ascii_case(&value))
+            .filter(|root| root.label.eq_ignore_ascii_case(&value))
             .map(|root| root.account.clone())
-            .unwrap_or(value)
+            .collect();
+        if accounts.is_empty() {
+            vec![value]
+        } else {
+            accounts
+        }
     };
     Filter {
-        include: filter.include.into_iter().map(resolve).collect(),
-        exclude: filter.exclude.into_iter().map(resolve).collect(),
+        include: filter.include.into_iter().flat_map(resolve).collect(),
+        exclude: filter.exclude.into_iter().flat_map(resolve).collect(),
     }
 }
 

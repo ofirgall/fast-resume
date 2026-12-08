@@ -18,6 +18,9 @@ struct SessionOutput<'a> {
     directory: &'a str,
     #[serde(skip_serializing_if = "str::is_empty")]
     account: &'a str,
+    /// The account's short name, as the TUI shows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account_label: Option<&'static str>,
     timestamp: &'a chrono::DateTime<chrono::Local>,
     message_count: usize,
     resume_command: Vec<String>,
@@ -37,6 +40,7 @@ impl<'a> SessionOutput<'a> {
             title: &session.title,
             directory: &session.directory,
             account: &session.account,
+            account_label: crate::claude_accounts::label_for(&session.account),
             timestamp: &session.timestamp,
             message_count: session.message_count,
             resume_command,

@@ -38,7 +38,8 @@ pub struct ClaudeRoot {
     pub projects_dir: PathBuf,
     /// Stored on each session and matched by `account:`; empty without cswap.
     pub account: String,
-    /// Short name shown in the TUI: the cswap alias, else the email's local part.
+    /// Short name shown in the TUI: the cswap alias, else the email (see `email_label`); the
+    /// default store's is the email it is logged in as, else `default`.
     pub label: String,
     pub launch: ClaudeLaunch,
 }
@@ -118,7 +119,9 @@ pub(crate) fn discover_from(
     roots.push(ClaudeRoot {
         projects_dir: default_dir.join("projects"),
         account: DEFAULT_ACCOUNT.to_string(),
-        label: DEFAULT_ACCOUNT.to_string(),
+        label: default_login(home)
+            .map(|email| email_label(&email))
+            .unwrap_or_else(|| DEFAULT_ACCOUNT.to_string()),
         launch: if config_dir.is_some() {
             ClaudeLaunch::UnsetConfigDir
         } else {
@@ -135,6 +138,19 @@ pub(crate) fn discover_from(
         });
     }
     roots
+}
+
+/// The email the default store is logged in as: the last account a plain `claude` logged
+/// on with, from `~/.claude.json`. The store keeps no record of which account ran each of
+/// its sessions, so its label names this one.
+fn default_login(home: &Path) -> Option<String> {
+    let text = fs::read_to_string(home.join(".claude.json")).ok()?;
+    let json: Value = serde_json::from_str(&text).ok()?;
+    json.get("oauthAccount")?
+        .get("emailAddress")?
+        .as_str()
+        .filter(|email| !email.is_empty())
+        .map(str::to_string)
 }
 
 /// Mail providers whose addresses are labelled by their local part alone: their domain
@@ -320,6 +336,20 @@ mod tests {
             roots[2].projects_dir,
             root.join("sessions/2-work_corp.io/projects")
         );
+    }
+
+    #[test]
+    fn the_default_store_is_labelled_by_its_login() {
+        let home = TempDir::new().unwrap();
+        let root = cswap_fixture(home.path());
+        fs::write(
+            home.path().join(".claude.json"),
+            r#"{"oauthAccount":{"emailAddress":"me@gmail.com"}}"#,
+        )
+        .unwrap();
+        let roots = discover_from(None, home.path(), Some(&root));
+        assert_eq!(roots[0].account, "default");
+        assert_eq!(roots[0].label, "me");
     }
 
     #[test]
